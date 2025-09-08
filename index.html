@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MetaRishi - AI Vaidya Avatar</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: linear-gradient(45deg, #8B4513, #D2691E, #CD853F);
+            font-family: 'Georgia', serif;
+            overflow: hidden;
+            height: 100vh;
+        }
+        
+        #container {
+            position: relative;
+            width: 100%;
+            height: 100vh;
+        }
+        
+        #canvas-container {
+            width: 100%;
+            height: 100%;
+            position: relative;
+        }
+        
+        #ui-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 100;
+        }
+        
+        #chat-interface {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(139, 69, 19, 0.9);
+            border-radius: 20px;
+            padding: 20px;
+            min-width: 400px;
+            max-width: 600px;
+            backdrop-filter: blur(10px);
+            border: 2px solid #CD853F;
+            pointer-events: auto;
+        }
+        
+        #speech-bubble {
+            position: absolute;
+            top: 20%;
+            left: 60%;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 15px 20px;
+            border-radius: 20px;
+            border: 3px solid #8B4513;
+            font-size: 16px;
+            color: #2F1B14;
+            max-width: 300px;
+            display: none;
+            animation: float 2s ease-in-out infinite;
+            pointer-events: none;
+        }
+        
+        @keyframes float {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-10px); }
+        }
+        
+        .speech-bubble::after {
+            content: '';
+            position: absolute;
+            left: -15px;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 0;
+            height: 0;
+            border: 15px solid transparent;
+            border-right-color: #8B4513;
+        }
+        
+        #input-area {
+            display: flex;
+            gap: 10px;
+            margin-top: 10px;
+        }
+        
+        #user-input {
+            flex: 1;
+            padding: 12px;
+            border: 2px solid #CD853F;
+            border-radius: 15px;
+            background: rgba(255, 255, 255, 0.9);
+            font-size: 16px;
+            color: #2F1B14;
+        }
+        
+        #send-btn {
+            padding: 12px 20px;
+            background: #228B22;
+            color: white;
+            border: none;
+            border-radius: 15px;
+            cursor: pointer;
+            font-size: 16px;
+            transition: all 0.3s ease;
+        }
+        
+        #send-btn:hover {
+            background: #32CD32;
+            transform: scale(1.05);
+        }
+        
+        #title {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #2F1B14;
+            font-size: 28px;
+            font-weight: bold;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+            pointer-events: none;
+        }
+        
+        .pulse {
+            animation: pulse 1s ease-in-out;
+        }
+        
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.1); }
+            100% { transform: scale(1); }
+        }
+        
+        #listening-indicator {
+            position: absolute;
+            top: 15%;
+            right: 20px;
+            background: #FF4444;
+            color: white;
+            padding: 10px 15px;
+            border-radius: 20px;
+            font-size: 14px;
+            display: none;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <div id="canvas-container"></div>
+        
+        <div id="ui-overlay">
+            <div id="title">🕉️ MetaRishi - AI Vaidya 🌿</div>
+            
+            <div id="speech-bubble"></div>
+            <div id="listening-indicator">🎤 Listening...</div>
+            
+            <div id="chat-interface">
+                <div style="color: white; text-align: center; margin-bottom: 10px; font-size: 18px;">
+                    💬 Speak with MetaRishi
+                </div>
+                <div id="input-area">
+                    <input type="text" id="user-input" placeholder="Say hello or ask about Ayurveda..." />
+                    <button id="send-btn">Send</button>
+                </div>
+                <div style="color: #FFE4B5; font-size: 12px; text-align: center; margin-top: 10px;">
+                    Try: "Hi", "What's your name?", "Introduce yourself"
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Three.js Scene Setup
+        let scene, camera, renderer, vaidyaGroup, eyes, mouth;
+        let isAnimating = false;
+        let animationFrame = 0;
+
+        function initThreeJS() {
+            scene = new THREE.Scene();
+            
+            // Create wooden background
+            const bgGeometry = new THREE.PlaneGeometry(20, 20);
+            const bgTexture = createWoodTexture();
+            const bgMaterial = new THREE.MeshBasicMaterial({ map: bgTexture });
+            const background = new THREE.Mesh(bgGeometry, bgMaterial);
+            background.position.z = -5;
+            scene.add(background);
+            
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.z = 5;
+            
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setClearColor(0x8B4513, 1);
+            document.getElementById('canvas-container').appendChild(renderer.domElement);
+            
+            createVaidyaAvatar();
+            
+            // Lighting
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.8);
+            scene.add(ambientLight);
+            
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 0.5);
+            directionalLight.position.set(5, 5, 5);
+            scene.add(directionalLight);
+            
+            animate();
+        }
+
+        function createWoodTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+            
+            // Wood grain pattern
+            const gradient = ctx.createLinearGradient(0, 0, 0, 512);
+            gradient.addColorStop(0, '#8B4513');
+            gradient.addColorStop(0.3, '#A0522D');
+            gradient.addColorStop(0.6, '#8B4513');
+            gradient.addColorStop(1, '#654321');
+            
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, 512, 512);
+            
+            // Add wood grain lines
+            ctx.strokeStyle = 'rgba(101, 67, 33, 0.5)';
+            ctx.lineWidth = 2;
+            for (let i = 0; i < 20; i++) {
+                ctx.beginPath();
+                ctx.moveTo(0, i * 25 + Math.random() * 10);
+                ctx.lineTo(512, i * 25 + Math.random() * 10);
+                ctx.stroke();
+            }
+            
+            const texture = new THREE.CanvasTexture(canvas);
+            return texture;
+        }
+
+        function createVaidyaAvatar() {
+            vaidyaGroup = new THREE.Group();
+            
+            // Head (light brown skin tone)
+            const headGeometry = new THREE.SphereGeometry(1.2, 32, 32);
+            const headMaterial = new THREE.MeshLambertMaterial({ color: 0xDEB887 });
+            const head = new THREE.Mesh(headGeometry, headMaterial);
+            head.position.y = 0.5;
+            vaidyaGroup.add(head);
+            
+            // Eyes
+            const eyeGeometry = new THREE.SphereGeometry(0.15, 16, 16);
+            const eyeMaterial = new THREE.MeshLambertMaterial({ color: 0x000000 });
+            
+            const leftEye = new THREE.Mesh(eyeGeometry, eyeMaterial);
+            leftEye.position.set(-0.3, 0.7, 1.0);
+            const rightEye = new THREE.Mesh(eyeGeometry, eyeMaterial);
+            rightEye.position.set(0.3, 0.7, 1.0);
+            
+            eyes = new THREE.Group();
+            eyes.add(leftEye);
+            eyes.add(rightEye);
+            vaidyaGroup.add(eyes);
+            
+            // Mouth
+            const mouthGeometry = new THREE.SphereGeometry(0.2, 16, 8);
+            const mouthMaterial = new THREE.MeshLambertMaterial({ color: 0x8B0000 });
+            mouth = new THREE.Mesh(mouthGeometry, mouthMaterial);
+            mouth.position.set(0, 0.2, 1.0);
+            mouth.scale.y = 0.3;
+            vaidyaGroup.add(mouth);
+            
+            // Nose
+            const noseGeometry = new THREE.ConeGeometry(0.1, 0.3, 8);
+            const noseMaterial = new THREE.MeshLambertMaterial({ color: 0xDEB887 });
+            const nose = new THREE.Mesh(noseGeometry, noseMaterial);
+            nose.position.set(0, 0.5, 1.1);
+            nose.rotation.x = Math.PI / 2;
+            vaidyaGroup.add(nose);
+            
+            // Mustache
+            const mustacheGeometry = new THREE.BoxGeometry(0.6, 0.1, 0.1);
+            const mustacheMaterial = new THREE.MeshLambertMaterial({ color: 0x2F2F2F });
+            const mustache = new THREE.Mesh(mustacheGeometry, mustacheMaterial);
+            mustache.position.set(0, 0.35, 1.05);
+            vaidyaGroup.add(mustache);
+            
+            // Traditional cap (Gandhi cap style)
+            const capGeometry = new THREE.CylinderGeometry(1.3, 1.3, 0.5, 8);
+            const capMaterial = new THREE.MeshLambertMaterial({ color: 0xFFFFFF });
+            const cap = new THREE.Mesh(capGeometry, capMaterial);
+            cap.position.y = 1.4;
+            vaidyaGroup.add(cap);
+            
+            // Body (kurta)
+            const bodyGeometry = new THREE.CylinderGeometry(0.8, 1.2, 2.5, 8);
+            const bodyMaterial = new THREE.MeshLambertMaterial({ color: 0xF5DEB3 });
+            const body = new THREE.Mesh(bodyGeometry, bodyMaterial);
+            body.position.y = -1.5;
+            vaidyaGroup.add(body);
+            
+            // Arms
+            const armGeometry = new THREE.CylinderGeometry(0.2, 0.25, 1.5, 8);
+            const armMaterial = new THREE.MeshLambertMaterial({ color: 0xF5DEB3 });
+            
+            const leftArm = new THREE.Mesh(armGeometry, armMaterial);
+            leftArm.position.set(-1.2, -1.2, 0);
+            leftArm.rotation.z = Math.PI / 6;
+            vaidyaGroup.add(leftArm);
+            
+            const rightArm = new THREE.Mesh(armGeometry, armMaterial);
+            rightArm.position.set(1.2, -1.2, 0);
+            rightArm.rotation.z = -Math.PI / 6;
+            vaidyaGroup.add(rightArm);
+            
+            // Hands
+            const handGeometry = new THREE.SphereGeometry(0.25, 16, 16);
+            const handMaterial = new THREE.MeshLambertMaterial({ color: 0xDEB887 });
+            
+            const leftHand = new THREE.Mesh(handGeometry, handMaterial);
+            leftHand.position.set(-1.6, -2.0, 0);
+            vaidyaGroup.add(leftHand);
+            
+            const rightHand = new THREE.Mesh(handGeometry, handMaterial);
+            rightHand.position.set(1.6, -2.0, 0);
+            vaidyaGroup.add(rightHand);
+            
+            scene.add(vaidyaGroup);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            // Idle animation - gentle swaying
+            if (!isAnimating) {
+                vaidyaGroup.rotation.y = Math.sin(Date.now() * 0.001) * 0.05;
+                vaidyaGroup.position.y = Math.sin(Date.now() * 0.002) * 0.1;
+            }
+            
+            // Talking animation
+            if (isAnimating) {
+                animationFrame++;
+                const intensity = Math.sin(animationFrame * 0.3) * 0.5 + 0.5;
+                
+                // Mouth movement
+                mouth.scale.x = 1 + intensity * 0.3;
+                mouth.scale.z = 1 + intensity * 0.2;
+                
+                // Head nodding
+                vaidyaGroup.rotation.x = Math.sin(animationFrame * 0.1) * 0.1;
+                
+                // Eye blinking
+                if (Math.random() < 0.02) {
+                    eyes.scale.y = 0.1;
+                    setTimeout(() => {
+                        eyes.scale.y = 1;
+                    }, 150);
+                }
+            }
+            
+            renderer.render(scene, camera);
+        }
+
+        // AI Conversation Logic
+        const responses = {
+            greetings: [
+                "Namaste! Hello, my name is MetaRishi. I am a Vaidya, expert in Ayurvedic remedies, here to help you achieve a healthy body.",
+                "Greetings! I am MetaRishi, your AI Vaidya. I specialize in traditional Ayurvedic medicine and wellness practices.",
+                "Hello there! MetaRishi at your service. I'm here to guide you on your journey to natural health and wellness."
+            ],
+            name: [
+                "I am MetaRishi, an AI Vaidya specializing in Ayurvedic medicine and holistic healing.",
+                "My name is MetaRishi. I am your digital Ayurvedic consultant, trained in ancient healing wisdom."
+            ],
+            introduction: [
+                "Hello! My name is MetaRishi. I am a Vaidya, expert in Ayurvedic remedies, here to help you achieve a healthy body. I combine ancient Ayurvedic wisdom with modern understanding to guide you toward natural wellness.",
+                "Namaste! I am MetaRishi, your AI Ayurvedic consultant. With deep knowledge of traditional Indian medicine, I'm here to help you understand your body's natural balance and achieve optimal health through time-tested remedies and practices."
+            ],
+            default: [
+                "I'm here to help with Ayurvedic guidance and natural wellness. How may I assist you today?",
+                "As an Ayurvedic practitioner, I can share wisdom about natural healing and wellness. What would you like to know?",
+                "I specialize in Ayurvedic medicine and holistic health. Feel free to ask me about natural remedies and wellness practices."
+            ]
+        };
+
+        function getResponse(input) {
+            const lowerInput = input.toLowerCase().trim();
+            
+            if (lowerInput.includes('hi') || lowerInput.includes('hello') || lowerInput.includes('namaste')) {
+                return responses.greetings[Math.floor(Math.random() * responses.greetings.length)];
+            }
+            
+            if (lowerInput.includes('name') || lowerInput.includes('who are you')) {
+                return responses.name[Math.floor(Math.random() * responses.name.length)];
+            }
+            
+            if (lowerInput.includes('introduce') || lowerInput.includes('about yourself') || lowerInput.includes('tell me about')) {
+                return responses.introduction[Math.floor(Math.random() * responses.introduction.length)];
+            }
+            
+            return responses.default[Math.floor(Math.random() * responses.default.length)];
+        }
+
+        function showSpeechBubble(text) {
+            const bubble = document.getElementById('speech-bubble');
+            bubble.textContent = text;
+            bubble.style.display = 'block';
+            
+            // Start talking animation
+            isAnimating = true;
+            animationFrame = 0;
+            vaidyaGroup.classList.add('pulse');
+            
+            // Hide after 4 seconds
+            setTimeout(() => {
+                bubble.style.display = 'none';
+                isAnimating = false;
+                mouth.scale.set(1, 1, 1);
+                vaidyaGroup.rotation.x = 0;
+                vaidyaGroup.classList.remove('pulse');
+            }, 4000);
+        }
+
+        function handleUserInput() {
+            const input = document.getElementById('user-input').value.trim();
+            if (input === '') return;
+            
+            const response = getResponse(input);
+            showSpeechBubble(response);
+            
+            // Clear input
+            document.getElementById('user-input').value = '';
+            
+            // Add visual feedback
+            const sendBtn = document.getElementById('send-btn');
+            sendBtn.style.background = '#32CD32';
+            setTimeout(() => {
+                sendBtn.style.background = '#228B22';
+            }, 200);
+        }
+
+        // Event Listeners
+        document.getElementById('send-btn').addEventListener('click', handleUserInput);
+        document.getElementById('user-input').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                handleUserInput();
+            }
+        });
+
+        // Handle window resize
+        window.addEventListener('resize', function() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // Initialize
+        initThreeJS();
+        initSpeechRecognition();
+        
+        // Load voices when they become available
+        if (synthesis.onvoiceschanged !== undefined) {
+            synthesis.onvoiceschanged = function() {
+                // Voices are now loaded
+            };
+        }
+        
+        // Welcome message
+        setTimeout(() => {
+            showSpeechBubble("Namaste! I am MetaRishi. You can speak to me or type your questions!");
+        }, 2000);
+    </script>
+</body>
+</html>
